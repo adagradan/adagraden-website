@@ -26,26 +26,6 @@ function SectionLabel({ n, children }: { n: number; children: ReactNode }) {
   );
 }
 
-/** A requirement in the "account appears when…" checklist; state is in text, not colour alone. */
-function Check({ done, children }: { done: boolean; children: ReactNode }) {
-  return (
-    <li className="flex items-center gap-3">
-      <span
-        aria-hidden="true"
-        className={`grid size-6 shrink-0 place-items-center rounded-full text-micro font-semibold ${
-          done ? "bg-accent text-on-accent" : "border border-line text-muted"
-        }`}
-      >
-        {done ? "✓" : ""}
-      </span>
-      <span className={done ? "" : "text-muted"}>
-        {children}
-        <span className="sr-only">{done ? " (done)" : " (still needed)"}</span>
-      </span>
-    </li>
-  );
-}
-
 function CopyButton({ value, label }: { value: string; label: string }) {
   const [done, setDone] = useState(false);
   const copy = async () => {
@@ -128,8 +108,7 @@ function NameCheck({ currency }: { currency: CurrencyCode }) {
 
 /**
  * One step: details, currency (USD by default), amount and cause on the left;
- * the matching account appears on the right as soon as a valid email and
- * amount are in.
+ * the account for the chosen currency is always shown on the right.
  */
 export function DonationForm({ initialCause = "all", cardEnabled = false }: { initialCause?: string; cardEnabled?: boolean }) {
   const [tState, tAction, tPending] = useActionState(pledgeTransfer, init);
@@ -221,10 +200,9 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
     );
   }
 
-  /* ------------- one step: details, gift, then the account appears ------------- */
+  /* ------------- one step: details and gift, account always visible ------------- */
   const emailOk = EMAIL_RE.test(email.trim());
   const amountOk = typeof amount === "number" && Number.isFinite(amount) && amount >= min;
-  const ready = emailOk && amountOk;
 
   return (
     <form
@@ -417,7 +395,8 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
 
       <aside className="lg:col-span-5">
         <div className="rounded-card border border-line bg-surface p-6 shadow-[0_24px_64px_-24px_rgb(0_0_0/0.18)] sm:p-8 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)]">
-          <div className="flex gap-1 rounded-full border border-line p-1" role="group" aria-label="Payment method">
+          {cardEnabled && (
+          <div className="mb-6 flex gap-1 rounded-full border border-line p-1" role="group" aria-label="Payment method">
             <button
               type="button"
               aria-pressed={method === "transfer"}
@@ -431,50 +410,35 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
             <button
               type="button"
               aria-pressed={method === "card"}
-              disabled={!cardEnabled}
               onClick={() => setMethod("card")}
               className={`min-h-10 flex-1 rounded-full px-3 text-meta font-semibold transition-colors disabled:cursor-not-allowed disabled:text-muted ${
                 method === "card" ? "bg-ink text-on-ink" : "hover:bg-surface-alt disabled:hover:bg-transparent"
               }`}
             >
-              Card{!cardEnabled && <span className="ml-1 text-micro font-normal">· soon</span>}
+              Card
             </button>
           </div>
+          )}
 
-          <div className="mt-6 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <p className="text-meta text-muted">
               Your gift to <span className="font-semibold text-ink">{label}</span>
             </p>
             <p className="text-section font-semibold tabular-nums">{money || "—"}</p>
           </div>
 
-          <div aria-live="polite">
-            {method === "card" ? (
-              <p className="mt-4 rounded-card bg-surface-alt p-3 text-meta leading-relaxed">
-                You will be taken to Flutterwave to pay securely by card. We never see or store your card details.
-                {!name.trim() && " Please add your name above: it appears on your card receipt."}
-              </p>
-            ) : ready ? (
-              <div className="mt-4">
-                <p className="mb-1 text-meta font-semibold">Send your {currency} gift to:</p>
-                <Account currency={currency} />
-                <NameCheck currency={currency} />
-                <p className="mt-3 rounded-card bg-surface-alt p-3 text-micro leading-relaxed">
-                  Tap the button below and we will email you these details with a reference to quote, then match your gift when
-                  it arrives.
-                </p>
-              </div>
-            ) : (
-              <div className="mt-4 rounded-card border border-dashed border-ink/20 p-5">
-                <p className="text-meta font-semibold">The {currency} account number appears here</p>
-                <p className="mt-1 text-micro text-muted">as soon as you have entered:</p>
-                <ul className="mt-4 flex flex-col gap-2 text-meta">
-                  <Check done={emailOk}>Your email address</Check>
-                  <Check done={amountOk}>An amount of at least {formatMoney(min, currency)}</Check>
-                </ul>
-              </div>
-            )}
-          </div>
+          {method === "card" ? (
+            <p className="mt-4 rounded-card bg-surface-alt p-3 text-meta leading-relaxed">
+              You will be taken to Flutterwave to pay securely by card. We never see or store your card details.
+              {!name.trim() && " Please add your name: it appears on your card receipt."}
+            </p>
+          ) : (
+            <div className="mt-4">
+              <p className="mb-1 text-meta font-semibold">Send your {currency} gift to:</p>
+              <Account currency={currency} />
+              <NameCheck currency={currency} />
+            </div>
+          )}
 
           {state.message && !state.ok && (
             <p role="alert" className="mt-4 rounded-card border border-danger/40 p-3 text-meta font-medium text-danger">
@@ -490,11 +454,11 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
               ? "One moment…"
               : method === "card"
                 ? `Donate ${money}`
-                : ready
-                  ? "I'm giving by transfer. Email me the details"
-                  : "Show the account details"}
+                : "I've sent it. Email me a reference & receipt"
           </button>
-          <p className="mt-4 text-center text-micro leading-relaxed text-muted">Please only use the account details shown on this page.</p>
+          <p className="mt-4 text-center text-micro leading-relaxed text-muted">
+            Optional, but it helps us match your gift and thank you. Please only use the account details shown on this page.
+          </p>
         </div>
       </aside>
     </form>
