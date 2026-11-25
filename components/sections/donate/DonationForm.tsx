@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { pledgeTransfer, startCardDonation, type DonateState } from "@/app/(site)/donate/actions";
 import { fieldClass } from "@/components/ui/FormField";
 import { BANK, CAUSES, CURRENCIES, CURRENCY_CODES, causeLabel, formatMoney, type CurrencyCode } from "@/lib/donate";
@@ -15,33 +15,34 @@ const chip = (on: boolean) =>
 
 /* --------------------------------------------------------------- pieces */
 
-function SectionLabel({ children }: { children: ReactNode }) {
-  return <legend className="mb-4 text-body font-semibold">{children}</legend>;
+function SectionLabel({ n, children }: { n: number; children: ReactNode }) {
+  return (
+    <legend className="mb-4 flex items-center gap-3 text-body font-semibold">
+      <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-ink text-micro text-on-ink">
+        {n}
+      </span>
+      <span>{children}</span>
+    </legend>
+  );
 }
 
-/** "Step 1 of 2" progress, visible and announced. */
-function StepTrack({ current }: { current: 1 | 2 }) {
-  const steps = ["Your details", "Your gift"];
+/** A requirement in the "account appears when…" checklist; state is in text, not colour alone. */
+function Check({ done, children }: { done: boolean; children: ReactNode }) {
   return (
-    <ol aria-label={`Step ${current} of 2`} className="flex flex-wrap items-center gap-3 text-micro font-semibold">
-      {steps.map((s, i) => {
-        const n = i + 1;
-        const state = n < current ? "done" : n === current ? "current" : "todo";
-        return (
-          <li key={s} aria-current={state === "current" ? "step" : undefined} className="flex items-center gap-3">
-            <span
-              className={`grid size-6 place-items-center rounded-full ${
-                state === "todo" ? "border border-line text-muted" : state === "done" ? "bg-ink text-on-ink" : "bg-accent text-on-accent"
-              }`}
-            >
-              {state === "done" ? "✓" : n}
-            </span>
-            <span className={state === "todo" ? "text-muted" : ""}>{s}</span>
-            {n < steps.length && <span aria-hidden="true" className="h-px w-8 bg-line" />}
-          </li>
-        );
-      })}
-    </ol>
+    <li className="flex items-center gap-3">
+      <span
+        aria-hidden="true"
+        className={`grid size-6 shrink-0 place-items-center rounded-full text-micro font-semibold ${
+          done ? "bg-accent text-on-accent" : "border border-line text-muted"
+        }`}
+      >
+        {done ? "✓" : ""}
+      </span>
+      <span className={done ? "" : "text-muted"}>
+        {children}
+        <span className="sr-only">{done ? " (done)" : " (still needed)"}</span>
+      </span>
+    </li>
   );
 }
 
@@ -126,24 +127,21 @@ function NameCheck({ currency }: { currency: CurrencyCode }) {
 /* ------------------------------------------------------------------ form */
 
 /**
- * Two steps:
- *  1. Name (optional = anonymous) and email (required).
- *  2. What it supports, currency, amount, payment method and — only now —
- *     the account details.
+ * One step: details, currency (USD by default), amount and cause on the left;
+ * the matching account appears on the right as soon as a valid email and
+ * amount are in.
  */
 export function DonationForm({ initialCause = "all", cardEnabled = false }: { initialCause?: string; cardEnabled?: boolean }) {
   const [tState, tAction, tPending] = useActionState(pledgeTransfer, init);
   const [cState, cAction, cPending] = useActionState(startCardDonation, init);
-  const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [currency, setCurrency] = useState<CurrencyCode>("NGN");
-  const [amount, setAmount] = useState<number | "">(CURRENCIES.NGN.presets[1]);
+  const [currency, setCurrency] = useState<CurrencyCode>("USD");
+  const [amount, setAmount] = useState<number | "">(CURRENCIES.USD.presets[1]);
   const [cause, setCause] = useState(CAUSES.some((c) => c.id === initialCause) ? initialCause : "all");
   const [method, setMethod] = useState<"transfer" | "card">("transfer");
   const [errors, setErrors] = useState<{ email?: string; amount?: string }>({});
   const [dismissed, setDismissed] = useState(false);
-  const stepTwoRef = useRef<HTMLDivElement>(null);
   const thanksRef = useRef<HTMLHeadingElement>(null);
   const id = useId();
 
@@ -163,21 +161,6 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
   useEffect(() => {
     if (showThanks) thanksRef.current?.focus();
   }, [showThanks]);
-
-  const continueToStepTwo = (e: FormEvent) => {
-    e.preventDefault();
-    const next: typeof errors = {};
-    if (!EMAIL_RE.test(email.trim())) next.email = "Please enter a valid email address. We send your transfer details and receipt there.";
-    setErrors(next);
-    if (next.email) {
-      document.getElementById(`${id}-email`)?.focus();
-      return;
-    }
-    setEmail(email.trim());
-    setName(name.trim());
-    setStep(2);
-    requestAnimationFrame(() => stepTwoRef.current?.focus());
-  };
 
   /* ------------------------- after a transfer pledge ------------------------- */
   if (showThanks) {
@@ -229,7 +212,6 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
           type="button"
           onClick={() => {
             setDismissed(true);
-            setStep(1);
           }}
           className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-full border border-ink/20 text-button font-semibold transition-colors hover:border-ink"
         >
@@ -239,154 +221,95 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
     );
   }
 
-  /* ------------------ step 1: who is giving, and how much ------------------ */
-  if (step === 1) {
-    return (
-      <form
-        onSubmit={continueToStepTwo}
-        noValidate
-        className="panel-swap mx-auto max-w-2xl rounded-card border border-line bg-surface p-6 shadow-[0_24px_64px_-24px_rgb(0_0_0/0.18)] sm:p-10"
-      >
-        <StepTrack current={1} />
-        <h2 className="mt-6 text-section font-medium">First, tell us who is giving</h2>
-        <p className="mt-2 text-meta text-muted">Next, you choose your gift and see where to send it.</p>
+  /* ------------- one step: details, gift, then the account appears ------------- */
+  const emailOk = EMAIL_RE.test(email.trim());
+  const amountOk = typeof amount === "number" && Number.isFinite(amount) && amount >= min;
+  const ready = emailOk && amountOk;
 
-        <div className="mt-8 flex flex-col gap-8">
-          <div>
-            <div className="grid gap-5 sm:grid-cols-2">
-              <div className="flex flex-col gap-2">
-                <label htmlFor={`${id}-name`} className="text-meta font-semibold">
-                  Name <span className="font-normal text-muted">(optional)</span>
-                </label>
-                <input
-                  id={`${id}-name`}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  autoComplete="name"
-                  maxLength={100}
-                  aria-describedby={`${id}-name-hint`}
-                  className={fieldClass()}
-                />
-                <p id={`${id}-name-hint`} className="text-micro text-muted">
-                  Leave blank to give anonymously.
-                </p>
-              </div>
-              <div className="flex flex-col gap-2">
-                <label htmlFor={`${id}-email`} className="text-meta font-semibold">
-                  Email address <span aria-hidden="true" className="text-muted">*</span>
-                </label>
-                <input
-                  id={`${id}-email`}
-                  type="email"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    setErrors((x) => ({ ...x, email: undefined }));
-                  }}
-                  required
-                  autoComplete="email"
-                  inputMode="email"
-                  placeholder="you@example.com"
-                  aria-invalid={!!errors.email}
-                  aria-describedby={errors.email ? `${id}-email-error` : `${id}-email-hint`}
-                  className={fieldClass(!!errors.email)}
-                />
-                {errors.email ? (
-                  <p id={`${id}-email-error`} role="alert" className="text-meta font-medium text-danger">
-                    {errors.email}
-                  </p>
-                ) : (
-                  <p id={`${id}-email-hint`} className="text-micro text-muted">
-                    For your account details, reference and receipt.
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-
-        </div>
-
-        <button className="mt-10 inline-flex min-h-13 w-full items-center justify-center gap-3 rounded-full bg-accent px-6 text-button font-semibold text-on-accent transition-colors duration-300 hover:bg-ink hover:text-on-ink">
-          Continue to your gift <span aria-hidden="true">→</span>
-        </button>
-      </form>
-    );
-  }
-
-  /* ------------- step 2: what it supports, method, account details ------------- */
   return (
     <form
       action={method === "card" ? cAction : tAction}
       onSubmit={(e) => {
-        if (typeof amount !== "number" || !Number.isFinite(amount) || amount < min) {
+        const next: typeof errors = {};
+        if (!emailOk) next.email = "Please enter a valid email address. We send your account details and receipt there.";
+        if (!amountOk) next.amount = `Please enter an amount of at least ${formatMoney(min, currency)}.`;
+        setErrors(next);
+        if (next.email || next.amount) {
           e.preventDefault();
-          setErrors((x) => ({ ...x, amount: `Please enter an amount of at least ${formatMoney(min, currency)}.` }));
-          document.getElementById(`${id}-amount`)?.focus();
+          document.getElementById(next.email ? `${id}-email` : `${id}-amount`)?.focus();
           return;
         }
         setDismissed(false);
       }}
       noValidate
-      className="panel-swap grid gap-10 lg:grid-cols-12 lg:gap-12">
+      className="panel-swap grid gap-6 lg:grid-cols-12 lg:gap-12"
+    >
       {/* Honeypot: hidden from people and assistive tech */}
       <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
         <label htmlFor={`${id}-company`}>Company</label>
         <input id={`${id}-company`} name="company" tabIndex={-1} autoComplete="off" />
       </div>
-      {/* Step 1 answers, carried into the submission */}
-      <input type="hidden" name="name" value={name} />
-      <input type="hidden" name="email" value={email} />
       <input type="hidden" name="currency" value={currency} />
-      <input type="hidden" name="amount" value={amount} />
       <input type="hidden" name="cause" value={cause} />
 
-      <div ref={stepTwoRef} tabIndex={-1} className="flex flex-col gap-8 rounded-card border border-line bg-surface p-5 outline-none sm:p-8 lg:col-span-7">
-        <StepTrack current={2} />
-
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-card bg-surface-alt p-4">
-          <p className="flex items-center gap-3 text-meta">
-            <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-ink text-micro font-semibold text-on-ink">
-              ✓
-            </span>
-            <span>
-              Giving as <strong>{name || "Anonymous"}</strong>
-              <span className="block text-micro text-muted">{email}</span>
-            </span>
-          </p>
-          <button
-            type="button"
-            onClick={() => setStep(1)}
-            className="inline-flex min-h-10 items-center rounded-full px-3 text-meta font-semibold underline underline-offset-4 hover:text-muted"
-          >
-            Change
-          </button>
-        </div>
-
+      <div className="flex flex-col gap-10 rounded-card border border-line bg-surface p-5 sm:p-8 lg:col-span-7">
         <fieldset>
-          <SectionLabel>What should it support?</SectionLabel>
-          <select
-            aria-label="What should your gift support?"
-            value={cause}
-            onChange={(e) => setCause(e.target.value)}
-            className={`${fieldClass()} min-h-12 sm:hidden`}
-          >
-            {CAUSES.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-          <div className="hidden flex-wrap gap-2 sm:flex" role="group" aria-label="What should your gift support?">
-            {CAUSES.map((c) => (
-              <button type="button" key={c.id} aria-pressed={cause === c.id} onClick={() => setCause(c.id)} className={chip(cause === c.id)}>
-                {c.label}
-              </button>
-            ))}
+          <SectionLabel n={1}>Your details</SectionLabel>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <label htmlFor={`${id}-name`} className="text-meta font-semibold">
+                Name <span className="font-normal text-muted">(optional)</span>
+              </label>
+              <input
+                id={`${id}-name`}
+                name="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoComplete="name"
+                maxLength={100}
+                aria-describedby={`${id}-name-hint`}
+                className={fieldClass()}
+              />
+              <p id={`${id}-name-hint`} className="text-micro text-muted">
+                Leave blank to give anonymously.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <label htmlFor={`${id}-email`} className="text-meta font-semibold">
+                Email address <span aria-hidden="true" className="text-muted">*</span>
+              </label>
+              <input
+                id={`${id}-email`}
+                name="email"
+                type="email"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setErrors((x) => ({ ...x, email: undefined }));
+                }}
+                required
+                autoComplete="email"
+                inputMode="email"
+                placeholder="you@example.com"
+                aria-invalid={!!errors.email}
+                aria-describedby={errors.email ? `${id}-email-error` : `${id}-email-hint`}
+                className={fieldClass(!!errors.email)}
+              />
+              {errors.email ? (
+                <p id={`${id}-email-error`} role="alert" className="text-meta font-medium text-danger">
+                  {errors.email}
+                </p>
+              ) : (
+                <p id={`${id}-email-hint`} className="text-micro text-muted">
+                  For your account details, reference and receipt.
+                </p>
+              )}
+            </div>
           </div>
         </fieldset>
 
         <fieldset>
-          <SectionLabel>Currency</SectionLabel>
+          <SectionLabel n={2}>Currency</SectionLabel>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Currency">
             {CURRENCY_CODES.map((c) => (
               <button
@@ -394,7 +317,7 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
                 key={c}
                 aria-pressed={currency === c}
                 onClick={() => changeCurrency(c)}
-                className={`rounded-card border px-4 py-3 text-left transition-colors duration-200 ${
+                className={`min-h-11 rounded-card border px-4 py-3 text-left transition-colors duration-200 ${
                   currency === c ? "border-ink bg-ink text-on-ink" : "border-line hover:border-ink"
                 }`}
               >
@@ -408,7 +331,7 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
         </fieldset>
 
         <fieldset>
-          <SectionLabel>Amount</SectionLabel>
+          <SectionLabel n={3}>Amount</SectionLabel>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Suggested amounts">
             {CURRENCIES[currency].presets.map((a) => (
               <button
@@ -439,6 +362,7 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
               </span>
               <input
                 id={`${id}-amount`}
+                name="amount"
                 type="number"
                 inputMode="decimal"
                 min={min}
@@ -462,6 +386,31 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
                 Minimum {formatMoney(min, currency)}
               </p>
             )}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <SectionLabel n={4}>
+            What should it support? <span className="font-normal text-muted">(optional)</span>
+          </SectionLabel>
+          <select
+            aria-label="What should your gift support?"
+            value={cause}
+            onChange={(e) => setCause(e.target.value)}
+            className={`${fieldClass()} min-h-12 sm:hidden`}
+          >
+            {CAUSES.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+          <div className="hidden flex-wrap gap-2 sm:flex" role="group" aria-label="What should your gift support?">
+            {CAUSES.map((c) => (
+              <button type="button" key={c.id} aria-pressed={cause === c.id} onClick={() => setCause(c.id)} className={chip(cause === c.id)}>
+                {c.label}
+              </button>
+            ))}
           </div>
         </fieldset>
       </div>
@@ -496,27 +445,36 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
             <p className="text-meta text-muted">
               Your gift to <span className="font-semibold text-ink">{label}</span>
             </p>
-            <p className="text-section font-semibold tabular-nums" aria-live="polite">
-              {money || "—"}
-            </p>
+            <p className="text-section font-semibold tabular-nums">{money || "—"}</p>
           </div>
 
-          {method === "transfer" ? (
-            <div className="mt-4">
-              <p className="mb-1 text-meta font-semibold">Send your {currency} gift to:</p>
-              <Account currency={currency} />
-              <NameCheck currency={currency} />
-              <p className="mt-3 rounded-card bg-surface-alt p-3 text-micro leading-relaxed">
-                Tap the button below and we will email you these details with a reference to quote, then match your gift when it
-                arrives.
+          <div aria-live="polite">
+            {method === "card" ? (
+              <p className="mt-4 rounded-card bg-surface-alt p-3 text-meta leading-relaxed">
+                You will be taken to Flutterwave to pay securely by card. We never see or store your card details.
+                {!name.trim() && " Please add your name above: it appears on your card receipt."}
               </p>
-            </div>
-          ) : (
-            <p className="mt-4 rounded-card bg-surface-alt p-3 text-meta leading-relaxed">
-              You will be taken to Flutterwave to pay securely by card. We never see or store your card details.
-              {!name && " Please go back and add your name: it appears on your card receipt."}
-            </p>
-          )}
+            ) : ready ? (
+              <div className="mt-4">
+                <p className="mb-1 text-meta font-semibold">Send your {currency} gift to:</p>
+                <Account currency={currency} />
+                <NameCheck currency={currency} />
+                <p className="mt-3 rounded-card bg-surface-alt p-3 text-micro leading-relaxed">
+                  Tap the button below and we will email you these details with a reference to quote, then match your gift when
+                  it arrives.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-4 rounded-card border border-dashed border-ink/20 p-5">
+                <p className="text-meta font-semibold">The {currency} account number appears here</p>
+                <p className="mt-1 text-micro text-muted">as soon as you have entered:</p>
+                <ul className="mt-4 flex flex-col gap-2 text-meta">
+                  <Check done={emailOk}>Your email address</Check>
+                  <Check done={amountOk}>An amount of at least {formatMoney(min, currency)}</Check>
+                </ul>
+              </div>
+            )}
+          </div>
 
           {state.message && !state.ok && (
             <p role="alert" className="mt-4 rounded-card border border-danger/40 p-3 text-meta font-medium text-danger">
@@ -528,7 +486,13 @@ export function DonationForm({ initialCause = "all", cardEnabled = false }: { in
             disabled={pending}
             className="mt-6 inline-flex min-h-13 w-full items-center justify-center gap-3 rounded-full bg-accent px-6 text-button font-semibold text-on-accent transition-colors duration-300 hover:bg-ink hover:text-on-ink disabled:cursor-progress disabled:opacity-70"
           >
-            {pending ? "One moment…" : method === "transfer" ? "I'm giving by transfer. Email me the details" : `Donate ${money}`}
+            {pending
+              ? "One moment…"
+              : method === "card"
+                ? `Donate ${money}`
+                : ready
+                  ? "I'm giving by transfer. Email me the details"
+                  : "Show the account details"}
           </button>
           <p className="mt-4 text-center text-micro leading-relaxed text-muted">Please only use the account details shown on this page.</p>
         </div>

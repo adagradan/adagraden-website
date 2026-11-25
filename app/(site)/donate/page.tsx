@@ -121,7 +121,7 @@ export default function DonatePage() {
               <span aria-hidden="true">/ </span>Make Your Gift<span aria-hidden="true"> /</span>
             </p>
             <h2 id="give-title" className="text-section font-medium">
-              Two Quick Steps
+              One Simple Form
             </h2>
           </div>
           <div className="load-fade-up" style={{ "--d": "0.6s" } as CSSProperties}>

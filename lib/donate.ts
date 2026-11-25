@@ -5,11 +5,12 @@
 
 import { programs } from "./programs";
 
+/** USD first: it is the form's default currency. */
 export const CURRENCIES = {
-  NGN: { symbol: "₦", label: "Naira", min: 500, presets: [5000, 10000, 25000, 50000] },
   USD: { symbol: "$", label: "US Dollar", min: 5, presets: [10, 25, 50, 100] },
   GBP: { symbol: "£", label: "Pound", min: 5, presets: [10, 25, 50, 100] },
   EUR: { symbol: "€", label: "Euro", min: 5, presets: [10, 25, 50, 100] },
+  NGN: { symbol: "₦", label: "Naira", min: 500, presets: [5000, 10000, 25000, 50000] },
 } as const;
 
 export type CurrencyCode = keyof typeof CURRENCIES;
